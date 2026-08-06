@@ -77,6 +77,7 @@ class UpsSnmpBinarySensor(CoordinatorEntity, BinarySensorEntity):
             model=coordinator.hw_model or "UPS",
             serial_number=coordinator.serial_number,
             sw_version=coordinator.fw_version,
+            configuration_url=f"http://{coordinator.host}",
         )
 
     @property

@@ -50,6 +50,7 @@ class UpsSnmpResetMonitorsButton(CoordinatorEntity, ButtonEntity):
             model=coordinator.hw_model or "UPS",
             serial_number=coordinator.serial_number,
             sw_version=coordinator.fw_version,
+            configuration_url=f"http://{coordinator.host}",
         )
 
     async def async_press(self) -> None:
