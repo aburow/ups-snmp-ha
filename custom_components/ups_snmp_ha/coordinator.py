@@ -30,6 +30,7 @@ from .const import (
     DOMAIN,
     SNMP_BINARY_SENSOR_DESCRIPTIONS,
     SNMP_SENSOR_DESCRIPTIONS,
+    UIO_SENSOR_DESCRIPTIONS,
 )
 from .output_source import derive_output_states, derive_test_status
 from .sensor_availability_unified import (
@@ -95,6 +96,7 @@ class UpsSnmpCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._last_slow_poll = 0.0
         self.protocol: str | None = None
         self.apc_mib_available = False
+        self.uio_mib_available = False
         self.snmp_version = "2c"
 
         self.data: dict[str, Any] = {}
@@ -113,7 +115,9 @@ class UpsSnmpCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._backoff_max = 60
         self._unsupported_oids: set[str] = set()
         self._fast_poll_keys = fast_poll_keys_for(UPS_MIB)
-        self._sensor_entity_keys = {d.key for d in SNMP_SENSOR_DESCRIPTIONS}
+        self._sensor_entity_keys = {
+            d.key for d in (*SNMP_SENSOR_DESCRIPTIONS, *UIO_SENSOR_DESCRIPTIONS)
+        }
         self._binary_entity_keys = {d.key for d in SNMP_BINARY_SENSOR_DESCRIPTIONS}
 
     async def _async_update_data(self) -> dict[str, Any]:
@@ -221,6 +225,11 @@ class UpsSnmpCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         fast_fetch_start = time.monotonic()
         fast_data = await self._fetch_keys(protocol_oids, fast_keys)
+        if self.uio_mib_available:
+            enabled_uio_keys = enabled_entity_keys & {
+                description.key for description in UIO_SENSOR_DESCRIPTIONS
+            }
+            fast_data.update(await self._fetch_uio_keys(enabled_uio_keys))
         if self.apc_mib_available and self.protocol != APC_MIB:
             fast_data.update(
                 self._prefix_apc_data(await self._fetch_keys(APC_MIB_OIDS, apc_fast_keys))
@@ -268,6 +277,49 @@ class UpsSnmpCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "derive": derive_elapsed,
             "metadata": metadata_elapsed,
         }
+
+    async def _fetch_uio_keys(self, enabled_keys: set[str]) -> dict[str, Any]:
+        """Fetch only enabled AP9631 UIO sensors (index 1 on each port)."""
+        fields = {
+            "name": 3,
+            "location": 4,
+            "temperature": 6,
+            "humidity": 7,
+            "alarm_status": 9,
+            "communications_status": 10,
+        }
+        oids: dict[str, str] = {}
+        for key in enabled_keys:
+            for port in (1, 2):
+                prefix = f"uio_port_{port}_"
+                if key.startswith(prefix):
+                    field = key.removeprefix(prefix)
+                    if field in fields:
+                        oids[key] = (
+                            f"1.3.6.1.4.1.318.1.1.25.1.2.1.{fields[field]}.{port}.1"
+                        )
+        if not oids:
+            return {}
+        raw = await async_get_snmp_values(
+            host=self.host,
+            oids=list(oids.values()),
+            community=self.community,
+            timeout=5,
+            version=self.snmp_version,
+            hass=self.hass,
+        )
+        result: dict[str, Any] = {}
+        for key, oid in oids.items():
+            value = raw.get(oid)
+            if value is None or value.missing_oid or value.value is None:
+                result[key] = None
+                continue
+            parsed = self._coerce_snmp_value(value.value)
+            if key.endswith("_humidity") and parsed == -1:
+                result[key] = None
+                continue
+            result[key] = parsed
+        return result
 
     def _selected_poll_keys(
         self, oid_map: dict[str, dict[str, Any]], enabled_entity_keys: set[str]
@@ -361,7 +413,10 @@ class UpsSnmpCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         ups_output_oid = UPS_MIB_OIDS["output_source_raw"]["oid"]
         apc_model_oid = APC_MIB_OIDS["model"]["oid"]
         sys_object_id_oid = "1.3.6.1.2.1.1.2.0"
-        probe_oids = [ups_output_oid, apc_model_oid, sys_object_id_oid]
+        uio_probe_oids = [
+            f"1.3.6.1.4.1.318.1.1.25.1.2.1.3.{port}.1" for port in (1, 2)
+        ]
+        probe_oids = [ups_output_oid, apc_model_oid, sys_object_id_oid, *uio_probe_oids]
 
         for version in ("2c", "1"):
             values = await async_get_snmp_values(
@@ -381,6 +436,9 @@ class UpsSnmpCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 else ""
             )
             has_apc_mib = has_apc_model or sys_object_id.startswith("1.3.6.1.4.1.318.")
+            self.uio_mib_available = any(
+                self._probe_succeeded(values.get(oid)) for oid in uio_probe_oids
+            )
             if has_ups_mib or has_apc_mib:
                 self.protocol = UPS_MIB if has_ups_mib else APC_MIB
                 self.apc_mib_available = has_apc_mib

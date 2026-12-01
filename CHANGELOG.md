@@ -2,6 +2,19 @@
 
 All notable changes to the UPS SNMP integration will be documented in this file.
 
+## [1.2.2-dev3] - 2026-12-02
+
+### Added
+
+- Added optional AP9631 Universal I/O sensors for temperature, humidity, sensor name/location, alarm status, and communications status on both ports.
+- Detects UIO sensors at index 1, creates entities only when a sensor is detected, and polls enabled UIO entities at the configured fast interval.
+- Ignores the AP9335T humidity sentinel value of `-1`.
+
+### Changed
+
+- Added the AP9631 UIO environmental sensors to the unified sensor catalog.
+- Added the UPS device configuration URL to device information.
+
 ## [1.2.2-dev2] - 2026-08-05
 
 ### Fixed

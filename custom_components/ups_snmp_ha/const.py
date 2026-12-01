@@ -243,6 +243,34 @@ SNMP_SENSOR_DESCRIPTIONS = [
     ),
 ]
 
+# AP9631 Universal I/O currently exposes the documented first sensor index on
+# each port. These entities are added only when a UIO sensor is detected.
+UIO_SENSOR_DESCRIPTIONS = [
+    UpsSnmpSensorDescription(
+        key=f"uio_port_{port}_{field}",
+        name=f"UIO Port {port} {label}",
+        native_unit_of_measurement=unit,
+        device_class=(
+            SensorDeviceClass.TEMPERATURE
+            if field == "temperature"
+            else SensorDeviceClass.HUMIDITY
+            if field == "humidity"
+            else None
+        ),
+        state_class=SensorStateClass.MEASUREMENT if unit else None,
+        data_key=f"uio_port_{port}_{field}",
+    )
+    for port in (1, 2)
+    for field, label, unit in (
+        ("name", "Sensor Name", None),
+        ("location", "Sensor Location", None),
+        ("temperature", "Temperature", "°C"),
+        ("humidity", "Relative Humidity", "%"),
+        ("alarm_status", "Alarm Status", None),
+        ("communications_status", "Communications Status", None),
+    )
+]
+
 SNMP_BINARY_SENSOR_DESCRIPTIONS = [
     UpsSnmpBinarySensorDescription(
         key="ac_power",

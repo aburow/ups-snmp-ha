@@ -20,6 +20,7 @@ from .const import (
     DOMAIN,
     KEY_COORDINATOR,
     SNMP_SENSOR_DESCRIPTIONS,
+    UIO_SENSOR_DESCRIPTIONS,
     sensor_icon_for_key,
 )
 from .coordinator import UpsSnmpCoordinator
@@ -40,6 +41,8 @@ async def async_setup_entry(
         for description in SNMP_SENSOR_DESCRIPTIONS
         if coordinator.apc_mib_available or not description.key.startswith("apc_")
     ]
+    if coordinator.uio_mib_available:
+        sensor_descriptions.extend(UIO_SENSOR_DESCRIPTIONS)
     _LOGGER.debug("Setting up %d SNMP sensors", len(sensor_descriptions))
 
     async_add_entities(
